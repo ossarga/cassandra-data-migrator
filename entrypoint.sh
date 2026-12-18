@@ -51,10 +51,12 @@ trap_exit() {
 
 set_cluster_role_credentials() {
   local cluster_role="$1"
+  local credentials_var="CDM_CREDENTIALS_${cluster_role}_JSON"
   local credentials_user=""
   local cred_properties=("username" "password")
+  local connect_var=""
 
-  eval "credentials_user=\${CDM_CREDENTIALS_${cluster_role}_JSON:-}"
+  credentials_user="${!credentials_var:-}"
   [ -z "$credentials_user" ] && return
   [ ! -f "$credentials_user" ] && \
     error_exit "Unable to find credentials file $credentials_user specified in CDM_CREDENTIALS_${cluster_role}_JSON"
@@ -63,7 +65,8 @@ set_cluster_role_credentials() {
 
   for prop_i in ${cred_properties[*]}
   do
-    eval "env_cdm_connect_val=\${CDM_PROPERTY_SPARK_CDM_CONNECT_${cluster_role}_${prop_i^^}:-}"
+    connect_var="CDM_PROPERTY_SPARK_CDM_CONNECT_${cluster_role}_${prop_i^^}"
+    env_cdm_connect_val="${!connect_var:-}"
 
     if [ -z "$env_cdm_connect_val" ]
     then
@@ -136,7 +139,13 @@ set_operating_file_values() {
     temp_conf_val=""
     if [ "${conf_val_new:0:4}" = "env:" ]
     then
-        eval "temp_conf_val=\$$(cut -d':' -f2 <<<"$conf_val_new")"
+        env_ref_name=$(cut -d':' -f2 <<<"$conf_val_new")
+        # Indirect expansion evaluates array subscripts, so only accept plain variable names.
+        if [[ ! "$env_ref_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]
+        then
+            error_exit "Invalid environment variable name '$env_ref_name' referenced by $env_var_key"
+        fi
+        temp_conf_val="${!env_ref_name}"
         conf_val_new="$temp_conf_val"
     fi
 
@@ -171,7 +180,12 @@ set_operating_file_values() {
 
     # perform a case insensitive search and replace as the conf_key is all lower case and the CDM Properties file
     # contains camel case properties.
-    sed -i -E "s;^[#]?(${conf_key})${delimiter_regex_match}${conf_val_regex_match};\1${delimiter_regex_replace}${conf_val_new};i" "$file_path"
+    # The result is written back through a temporary file in /tmp rather than using 'sed -i', because 'sed -i' creates
+    # a temporary file next to the target and needs write access to the directory, which is root-owned in the image.
+    sed_tmp_file=$(mktemp)
+    sed -E "s;^[#]?(${conf_key})${delimiter_regex_match}${conf_val_regex_match};\1${delimiter_regex_replace}${conf_val_new};i" "$file_path" >"$sed_tmp_file"
+    cat "$sed_tmp_file" >"$file_path"
+    rm -f "$sed_tmp_file"
 
     info "${info_msg}"
 
@@ -206,7 +220,8 @@ import_ssl_certificates() {
     do
       for property_name in "alias" "file" "keystore" "storepass"
       do
-        eval "${property_name}_val=$(jq -r ".${cert_set}.${property_name}" <"$ssl_store_settings")"
+        printf -v "${property_name}_val" '%s' \
+          "$(jq -r --arg set "$cert_set" --arg prop "$property_name" '.[$set][$prop]' <"$ssl_store_settings")"
       done
 
       keytool \

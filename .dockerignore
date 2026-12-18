@@ -1,0 +1,11 @@
+*
+!build-tools/
+!build/spark-package/
+!build/patch-reports/
+!build/patch-config/
+!entrypoint.sh
+!spark-submit-cdm
+!log4j.properties
+!log4j.xml
+build-tools/tests
+**/__pycache__

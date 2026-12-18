@@ -1,12 +1,14 @@
 .bob
 .py*/*
 
-reports/*
-patch-reports-upload/*
-spark-package-upload/*
+build-artefacts/*
+build/patch-config/*
+build/patch-reports/*
+build/spark-package/*
 
 .python-version
 .github-auth
 
-!patch-reports-upload/README.md
-!spark-package-upload/README.md
+!build/patch-config/release
+!build/patch-reports/README.md
+!build/spark-package/README.md
